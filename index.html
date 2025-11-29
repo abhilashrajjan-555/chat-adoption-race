@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- TITLE UPDATE: Restored "Adoption" -->
+    <title>Chat Adoption Race Bar Chart (2010–2025)</title>
+    <!-- Load Tailwind CSS for utility classes -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load D3.js for data visualization and animation -->
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <style>
+        /* Define custom styles for the chart */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+            color: #1f2937;
+        }
+        .bar {
+            opacity: 0.9;
+            transition: opacity 0.3s ease;
+        }
+        .bar:hover {
+            opacity: 1;
+        }
+        .bar-label {
+            font-weight: 600;
+            fill: #374151;
+            font-size: 14px;
+        }
+        .year-label {
+            font-size: 8rem;
+            font-weight: 800;
+            fill: #e5e7eb;
+            text-anchor: end;
+            dominant-baseline: middle;
+            transition: fill 0.5s ease;
+        }
+        .tooltip {
+            position: absolute;
+            padding: 8px 12px;
+            background: rgba(31, 41, 55, 0.95);
+            color: white;
+            border-radius: 8px;
+            pointer-events: none;
+            font-size: 14px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            z-index: 100;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto bg-white p-6 md:p-10 rounded-xl shadow-2xl">
+        <!-- H1 HEADING UPDATE: Restored "Adoption" -->
+        <h1 class="text-3xl md:text-4xl font-extrabold text-gray-900 mb-2">
+            Live Chat vs. Voice Chat Adoption Race (2010–2025)
+        </h1>
+        <p class="text-gray-600 mb-8">
+            Visualizing synthesized organizational adoption percentages across key industries.
+        </p>
+
+        <div id="chart-container" class="relative w-full overflow-hidden" style="min-height: 600px;">
+            <svg id="chart" class="w-full h-full"></svg>
+        </div>
+
+        <!-- Legend and Control Panel -->
+        <div class="mt-8 flex flex-col md:flex-row justify-between items-center bg-gray-50 p-4 rounded-lg">
+            <div id="legend" class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm font-medium">
+                <!-- Legend items will be populated by D3 -->
+            </div>
+            <div class="mt-4 md:mt-0 flex items-center space-x-4">
+                <button id="start-stop-btn"
+                        class="px-4 py-2 bg-indigo-600 text-white rounded-lg shadow-md hover:bg-indigo-700 transition duration-300">
+                    Start Animation
+                </button>
+                <div class="text-lg font-bold">
+                    Current Year: <span id="current-year">2010</span>
+                </div>
+            </div>
+        </div>
+
+        <p class="text-xs text-gray-500 mt-6">
+            *Data for years 2010-2018 and 2020-2025 are synthesized based on the 2019 baseline and stated future trends (shift toward voice in Banking/Retail, general Live Chat growth) provided in the original research context.
+        </p>
+    </div>
+
+    <div id="tooltip" class="tooltip hidden"></div>
+
+    <script type="text/javascript">
+        // Helper function for exponential backoff (not strictly needed for D3 but good practice)
+        function delay(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        // --- Data Synthesis Function ---
+        function generateData() {
+            // Base data from the prompt
+            const baseData = {
+                2019: [
+                    { industry: "Retail Banking & Insurance", liveChat: 49, voiceChat: 48 },
+                    { industry: "Consumer Products & Retail", liveChat: 23, voiceChat: 23 },
+                    { industry: "Automotive", liveChat: 15, voiceChat: 17 },
+                ]
+            };
+
+            const data = [];
+            const industries = ["Retail Banking & Insurance", "Consumer Products & Retail", "Automotive"];
+            const startYear = 2010;
+            const endYear = 2025;
+
+            // Synthesis parameters
+            const growthRates = {
+                "Retail Banking & Insurance": { startLC: 5, startVC: 2, endLC: 81, endVC: 87, vcShift: 5 }, // Strong voice shift post-2019
+                "Consumer Products & Retail": { startLC: 3, startVC: 1, endLC: 80, endVC: 80, vcShift: 3 }, // Strong growth, slight voice shift
+                "Automotive": { startLC: 2, startVC: 1, endLC: 65, endVC: 70, vcShift: 1 }, // Steady growth, voice slightly ahead
+            };
+
+            for (let year = startYear; year <= endYear; year++) {
+                industries.forEach(industry => {
+                    const params = growthRates[industry];
+                    let liveChat, voiceChat;
+
+                    if (year <= 2019) {
+                        // Interpolate between startYear and 2019 base data
+                        const t = (year - startYear) / (2019 - startYear); // Time factor 0 to 1
+                        const base = baseData[2019].find(d => d.industry === industry);
+
+                        if (year === 2019) {
+                            liveChat = base.liveChat;
+                            voiceChat = base.voiceChat;
+                        } else {
+                            liveChat = params.startLC + t * (base.liveChat - params.startLC);
+                            voiceChat = params.startVC + t * (base.voiceChat - params.startVC);
+                        }
+
+                    } else {
+                        // Interpolate between 2019 and 2025 end projections
+                        const t = (year - 2019) / (endYear - 2019); // Time factor 0 to 1
+
+                        // Base 2019 values
+                        const base = baseData[2019].find(d => d.industry === industry);
+
+                        // Linear growth from 2019 to 2025 final goals
+                        liveChat = base.liveChat + t * (params.endLC - base.liveChat);
+                        voiceChat = base.voiceChat + t * (params.endVC - base.voiceChat);
+
+                        // Add a factor for faster voice growth between 2020-2022 (as per prompt context)
+                        if (year <= 2022) {
+                             // Apply a mild exponential push towards the voice goal
+                            const voicePush = (year - 2019) / (2022 - 2019);
+                            voiceChat = Math.min(params.endVC, voiceChat + voicePush * params.vcShift);
+                            liveChat = Math.min(params.endLC, liveChat + voicePush * (params.vcShift * 0.5)); // Live Chat also grows strongly
+                        }
+
+                        // Ensure 2025 equals the end goals
+                        if (year === 2025) {
+                            liveChat = params.endLC;
+                            voiceChat = params.endVC;
+                        }
+                    }
+
+                    // UPDATE: Push data points using the shortened channel keys, removing "Adoption"
+                    data.push({ year, industry, channel: "Live Chat", value: Math.round(liveChat) });
+                    data.push({ year, industry, channel: "Voice Chat", value: Math.round(voiceChat) });
+                });
+            }
+
+            return data;
+        }
+
+        // --- D3 Visualization Setup ---
+
+        const data = generateData();
+        const years = Array.from(new Set(data.map(d => d.year))).sort((a, b) => a - b);
+        let yearIndex = 0;
+        let isPlaying = false;
+        let intervalId;
+
+        // UPDATED MARGINS FOR ALIGNMENT AND PADDING
+        // FIX: Increased left margin from 230 to 300 to prevent Y-axis labels from being cut off.
+        const margin = { top: 30, right: 120, bottom: 20, left: 300 };
+        const chartContainer = document.getElementById('chart-container');
+        // Recalculate width based on new margin
+        const width = chartContainer.clientWidth - margin.left - margin.right;
+        const height = 550;
+
+        const svg = d3.select("#chart")
+            .attr("width", width + margin.left + margin.right)
+            .attr("height", height + margin.top + margin.bottom)
+            .append("g")
+            .attr("transform", `translate(${margin.left},${margin.top})`);
+
+        const tooltip = d3.select("#tooltip");
+
+        // Color Scale for Industries and Channels
+        const industryColors = {
+            "Retail Banking & Insurance": { live: "#63b3ed", voice: "#3182ce" }, // Blue shades
+            "Consumer Products & Retail": { live: "#68d391", voice: "#38a169" }, // Green shades
+            "Automotive": { live: "#f6ad55", voice: "#dd6b20" }, // Orange shades
+        };
+
+        // industryChannelMap now uses the short names: e.g., "Retail Banking & Insurance_Live Chat"
+        const industryChannelMap = Array.from(new Set(data.map(d => `${d.industry}_${d.channel}`)));
+        const industryChannelColorScale = d3.scaleOrdinal()
+            .domain(industryChannelMap)
+            .range(industryChannelMap.map(key => {
+                const [industry, channel] = key.split('_');
+                // The channel variable is now already the short name
+                return industryColors[industry][channel.includes('Live') ? 'live' : 'voice'];
+            }));
+
+        // Scales
+        const xScale = d3.scaleLinear()
+            .domain([0, 100]) // Adoption percentage up to 100%
+            .range([0, width]);
+
+        const yScale = d3.scaleBand()
+            .domain(industryChannelMap)
+            .range([0, height])
+            .padding(0.2);
+
+        // Axis
+        const xAxis = d3.axisTop(xScale).ticks(5).tickFormat(d => d + '%');
+        svg.append("g")
+            .attr("class", "x-axis")
+            .call(xAxis)
+            .selectAll("text")
+            .attr("font-size", "12px");
+
+        // Y-Axis Labels (Industry and Channel)
+        svg.append("g")
+            .attr("class", "y-axis")
+            .call(d3.axisLeft(yScale).tickSize(0).tickPadding(10))
+            .selectAll("text")
+            .style("font-size", "14px")
+            .each(function(d) {
+                const parts = d.split('_');
+                const industry = parts[0];
+                const channel = parts[1]; // UPDATE: Use parts[1] directly
+
+                // Clear default text and create structured label
+                d3.select(this).text("");
+
+                // Industry Label (Bold, Primary Info)
+                d3.select(this).append("tspan")
+                    .attr("x", -10)
+                    .attr("dy", "-0.5em")
+                    .attr("class", "font-bold text-gray-800")
+                    .text(industry);
+
+                // Channel Label (Subtle, Secondary Info)
+                d3.select(this).append("tspan")
+                    .attr("x", -10)
+                    .attr("dy", "1.2em")
+                    .attr("class", "font-medium text-gray-500")
+                    .text(channel); // UPDATE: Use channel directly
+            });
+
+
+        // Year Label
+        const yearLabel = svg.append("text")
+            .attr("class", "year-label")
+            // Adjusted year label position slightly right for better spacing
+            .attr("x", width + 100)
+            .attr("y", height / 2)
+            .text(years[yearIndex]);
+
+        // Tooltip handlers
+        function handleMouseOver(event, d) {
+            d3.select(this).attr("opacity", 1);
+            tooltip.style("display", "block")
+                .html(`
+                    <span class="font-bold text-lg">${d.industry} (${d.year})</span><br>
+                    ${d.channel}: <span class="text-indigo-300">${d.value}%</span> <!-- UPDATE: Use d.channel directly -->
+                `);
+        }
+
+        function handleMouseMove(event) {
+            tooltip.style("left", (event.pageX + 15) + "px")
+                   .style("top", (event.pageY - 28) + "px");
+        }
+
+        function handleMouseOut() {
+            d3.select(this).attr("opacity", 0.9);
+            tooltip.style("display", "none");
+        }
+
+
+        // --- Update Function (The Racing Part) ---
+        function updateChart(year) {
+            const currentData = data.filter(d => d.year === year)
+                .map(d => ({
+                    ...d,
+                    id: `${d.industry}_${d.channel}`
+                }))
+                .sort((a, b) => b.value - a.value); // Sort by value for ranking effect
+
+            // Update Y-Scale domain based on the new ranking
+            yScale.domain(currentData.map(d => d.id));
+
+            // Update Y-Axis to reflect new order
+            svg.select(".y-axis")
+                .transition()
+                .duration(1000)
+                .ease(d3.easeLinear)
+                .call(d3.axisLeft(yScale).tickSize(0).tickPadding(10))
+                .selectAll("text")
+                .style("font-size", "14px")
+                .each(function(d) {
+                    const parts = d.split('_');
+                    const industry = parts[0];
+                    const channel = parts[1]; // UPDATE: Use parts[1] directly
+                    d3.select(this).text("");
+                    d3.select(this).append("tspan")
+                        .attr("x", -10)
+                        .attr("dy", "-0.5em")
+                        .attr("class", "font-bold text-gray-800")
+                        .text(industry);
+                    d3.select(this).append("tspan")
+                        .attr("x", -10)
+                        .attr("dy", "1.2em")
+                        .attr("class", "font-medium text-gray-500")
+                        .text(channel); // UPDATE: Use channel directly
+                });
+
+
+            // --- Data Join (Bars) ---
+            const bars = svg.selectAll(".bar")
+                .data(currentData, d => d.id);
+
+            // EXIT old bars
+            bars.exit()
+                .transition()
+                .duration(1000)
+                .attr("width", 0)
+                .remove();
+
+            // ENTER new bars
+            const newBars = bars.enter()
+                .append("rect")
+                .attr("class", "bar")
+                .attr("fill", d => industryChannelColorScale(d.id))
+                .attr("y", d => yScale(d.id))
+                .attr("height", yScale.bandwidth())
+                .attr("x", 0)
+                .attr("width", 0) // Start width at 0 for initial entrance animation
+                .on("mouseover", handleMouseOver)
+                .on("mousemove", handleMouseMove)
+                .on("mouseout", handleMouseOut);
+
+            // MERGE + UPDATE bars
+            newBars.merge(bars)
+                .transition()
+                .duration(1000)
+                .ease(d3.easeLinear)
+                .attr("y", d => yScale(d.id)) // Smooth transition to new rank position
+                .attr("width", d => xScale(d.value)); // Smooth transition to new value width
+
+            // --- Data Join (Labels) ---
+            const labels = svg.selectAll(".bar-label")
+                .data(currentData, d => d.id);
+
+            // EXIT old labels
+            labels.exit()
+                .transition()
+                .duration(1000)
+                .attr("x", width)
+                .remove();
+
+            // ENTER new labels
+            const newLabels = labels.enter()
+                .append("text")
+                .attr("class", "bar-label")
+                .attr("y", d => yScale(d.id) + yScale.bandwidth() / 2)
+                .attr("x", 0) // Start at 0
+                .attr("dy", ".35em")
+                .attr("text-anchor", "start")
+                .text(d => `${d.value}%`);
+
+            // MERGE + UPDATE labels
+            newLabels.merge(labels)
+                .transition()
+                .duration(1000)
+                .ease(d3.easeLinear)
+                .attr("y", d => yScale(d.id) + yScale.bandwidth() / 2) // Smooth transition to new rank position
+                .attr("x", d => xScale(d.value) + 5) // Position next to the bar end
+                .textTween(function(d) {
+                    const i = d3.interpolate(this.textContent.replace('%', ''), d.value);
+                    return function(t) { return Math.round(i(t)) + '%'; };
+                });
+
+            // Update Year Label
+            d3.select("#current-year").text(year);
+            yearLabel.text(year);
+
+            // Update X Axis
+            svg.select(".x-axis")
+                .transition()
+                .duration(1000)
+                .ease(d3.easeLinear)
+                .call(xAxis);
+        }
+
+        // --- Animation Control ---
+
+        function runAnimation() {
+            if (yearIndex < years.length) {
+                updateChart(years[yearIndex]);
+                yearIndex++;
+            } else {
+                stopAnimation();
+                document.getElementById('start-stop-btn').textContent = "Restart Animation";
+            }
+        }
+
+        function startAnimation() {
+            if (yearIndex >= years.length) {
+                // If finished, reset for restart
+                yearIndex = 0;
+            }
+            if (!isPlaying) {
+                isPlaying = true;
+                document.getElementById('start-stop-btn').textContent = "Pause Animation";
+                intervalId = setInterval(runAnimation, 1200); // 1200ms interval for year transition
+                runAnimation(); // Run the first frame immediately
+            }
+        }
+
+        function stopAnimation() {
+            isPlaying = false;
+            clearInterval(intervalId);
+            document.getElementById('start-stop-btn').textContent = "Resume Animation";
+        }
+
+        document.getElementById('start-stop-btn').addEventListener('click', () => {
+            if (yearIndex >= years.length) {
+                yearIndex = 0;
+                // Re-run the initial state setup to get the correct starting data/layout
+                updateChart(years[yearIndex]);
+                yearIndex++;
+                startAnimation();
+            } else if (isPlaying) {
+                stopAnimation();
+            } else {
+                startAnimation();
+            }
+        });
+
+        // --- Initial Load & Legend Setup ---
+
+        function setupLegend() {
+            const legendData = [
+                // Display text for Live/Voice Chat remains shortened for the chart/legend
+                { id: "Live Chat", color: "#63b3ed", type: "Channel" },
+                { id: "Voice Chat", color: "#3182ce", type: "Channel" },
+                { id: "Retail Banking & Insurance", color: "#3182ce", type: "Industry" },
+                { id: "Consumer Products & Retail", color: "#38a169", type: "Industry" },
+                { id: "Automotive", color: "#dd6b20", type: "Industry" },
+            ];
+
+            const legendContainer = d3.select("#legend");
+
+            legendContainer.selectAll("div")
+                .data(legendData)
+                .enter()
+                .append("div")
+                .attr("class", "flex items-center space-x-2")
+                .html(d => `
+                    <span class="w-4 h-4 rounded-full shadow-inner" style="background-color: ${d.color};"></span>
+                    <span class="text-gray-700">${d.id}</span>
+                `);
+        }
+
+        window.onload = function() {
+            setupLegend();
+            updateChart(years[yearIndex]);
+            yearIndex++;
+        };
+
+        // Handle resize (optional, simple adjustment)
+        window.addEventListener('resize', () => {
+            // Reload the page logic is simpler for complex D3 charts, but let's try to update dynamically
+            // This is complex for D3.js. For simplicity in a single-file mandate, we will just stop the animation.
+            if (isPlaying) {
+                stopAnimation();
+                // Custom alert replacement:
+                const container = document.getElementById('chart-container');
+                let messageBox = document.getElementById('resize-message');
+                if (!messageBox) {
+                    messageBox = document.createElement('div');
+                    messageBox.id = 'resize-message';
+                    messageBox.className = 'absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded-xl shadow-lg transition-opacity duration-300';
+                    messageBox.innerHTML = '<p class="font-semibold">Animation Paused</p><p class="text-sm">Please restart the animation when you are ready after resizing the window.</p>';
+                    container.appendChild(messageBox);
+                }
+                messageBox.style.opacity = 1;
+                setTimeout(() => { messageBox.style.opacity = 0; }, 3000);
+            }
+            // A full implementation would recalculate width, scales, and re-draw all elements.
+        });
+    </script>
+</body>
+</html>
